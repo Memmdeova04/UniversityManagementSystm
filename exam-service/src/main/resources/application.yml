@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: exam-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/exam_db
+    username: postgres
+    password: postgres
+  jpa:
+    hibernate:
+      ddl-auto: update
+  kafka:
+    bootstrap-servers: localhost:9092
+
+server:
+  port: 8086
+
+auth-service:
+  url: http://localhost:8081
+
+jwt:
+  secret: mySecretKeyMustBeVeryLongAndSecureForJWT256Bit
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html

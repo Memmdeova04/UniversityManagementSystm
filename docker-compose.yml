@@ -1,0 +1,95 @@
+version: "3.8"
+
+services:
+  # ── Tək PostgreSQL — Bütün DB-lər burada ──
+  postgres:
+    image: postgres:16-alpine
+    container_name: university-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_MULTIPLE_DATABASES: auth_db,academic_db,grade_db,material_db,notification_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh
+    ports:
+      - "5432:5432"
+    networks:
+      - university-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── SeaweedFS — Fayl saxlama (MinIO əvəzinə) ──
+  seaweedfs-master:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs-master
+    command: master -ip=seaweedfs-master -ip.bind=0.0.0.0
+    ports:
+      - "9333:9333"
+    networks:
+      - university-net
+
+  seaweedfs-volume:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs-volume
+    command: volume -mserver=seaweedfs-master:9333 -ip.bind=0.0.0.0 -port=8080 -dir=/data
+    volumes:
+      - seaweedfs_data:/data
+    networks:
+      - university-net
+
+  seaweedfs-filer:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs-filer
+    command: filer -master=seaweedfs-master:9333 -ip.bind=0.0.0.0
+    networks:
+      - university-net
+
+  seaweedfs-s3:
+    image: chrislusf/seaweedfs:latest
+    container_name: seaweedfs-s3
+    command: s3 -filer=seaweedfs-filer:8888 -ip.bind=0.0.0.0 -port=8333 -config=/etc/seaweedfs/s3.json
+    volumes:
+      - ./seaweedfs-s3.json:/etc/seaweedfs/s3.json
+    ports:
+      - "8333:8333"
+    networks:
+      - university-net
+
+  # ── Kafka ──
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: university-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - university-net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: university-kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - university-net
+
+volumes:
+  postgres_data:
+  seaweedfs_data:
+
+networks:
+  university-net:
+    driver: bridge
